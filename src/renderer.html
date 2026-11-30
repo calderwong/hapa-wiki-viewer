@@ -4,6 +4,8 @@
   <meta charset="utf-8" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' file: data:; media-src 'self' file: data: blob:;">
   <title>Hapa Wiki Viewer</title>
+  <link rel="stylesheet" href="hapa-neon.css" />
+  <link rel="stylesheet" href="hapa-transitions.css" />
   <link rel="stylesheet" href="renderer.css" />
 </head>
 <body>
@@ -17,7 +19,7 @@
           <div class="sigil">H</div>
           <div><h1>Hapa Wiki</h1><p id="rootPath">Loading…</p></div>
         </div>
-        <button id="closeLeftRail" class="rail-close" title="Close navigation dashboard">×</button>
+        <button id="closeLeftRail" class="rail-close" title="Close navigation dashboard" aria-label="Close navigation dashboard">×</button>
       </div>
       <section class="rail-card rail-dashboard-card">
         <div class="rail-kicker">Navigation Dashboard</div>
@@ -55,8 +57,8 @@
     </aside>
     <main class="content">
       <div class="topbar">
-        <button id="back">←</button>
-        <button id="forward">→</button>
+        <button id="back" aria-label="Back">←</button>
+        <button id="forward" aria-label="Forward">→</button>
         <button id="home">Home</button>
         <button id="showFinder">Show in Finder</button>
         <span class="tab-divider">|</span>
@@ -174,7 +176,7 @@
           <div class="rail-kicker">Context Dashboard</div>
           <h1>Page Intelligence</h1>
         </div>
-        <button id="closeRightRail" class="rail-close" title="Close context dashboard">×</button>
+        <button id="closeRightRail" class="rail-close" title="Close context dashboard" aria-label="Close context dashboard">×</button>
       </div>
       <section class="rail-card rail-dashboard-card">
         <div id="pageContextSummary" class="rail-overview"></div>
@@ -242,49 +244,6 @@
   </div>
   <script src="soundEffects.js"></script>
   <script src="renderer.js"></script>
-
-  <script data-hapa-kanban-ingress="hapa-app-hapa-wiki-viewer">
-    (function () {
-      var projectId = 'hapa-app-hapa-wiki-viewer';
-      var boardUrl = 'http://127.0.0.1:5181/?project=' + encodeURIComponent(projectId);
-      function mountKanbanIngress() {
-        if (!document.body || document.querySelector('[data-hapa-kanban-link="' + projectId + '"]')) return;
-        var link = document.createElement('a');
-        link.href = boardUrl;
-        link.target = '_blank';
-        link.rel = 'noreferrer';
-        link.textContent = 'Kanban';
-        link.className = 'hapa-kanban-ingress';
-        link.dataset.hapaKanbanLink = projectId;
-        link.setAttribute('aria-label', 'Open Overwatch Kanban board for ' + projectId);
-        Object.assign(link.style, {
-          position: 'fixed',
-          right: '16px',
-          bottom: '16px',
-          zIndex: '2147483000',
-          display: 'inline-flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          minHeight: '38px',
-          padding: '0 14px',
-          border: '1px solid rgba(55, 215, 255, 0.55)',
-          borderRadius: '8px',
-          background: 'rgba(2, 6, 23, 0.92)',
-          color: '#dffbff',
-          font: '700 12px/1.1 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-          letterSpacing: '0',
-          textDecoration: 'none',
-          boxShadow: '0 0 18px rgba(55, 215, 255, 0.22)',
-          backdropFilter: 'blur(10px)'
-        });
-        document.body.appendChild(link);
-      }
-      if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', mountKanbanIngress, { once: true });
-      } else {
-        mountKanbanIngress();
-      }
-    }());
-  </script>
+  <script src="kanbanIngress.js"></script>
 </body>
 </html>

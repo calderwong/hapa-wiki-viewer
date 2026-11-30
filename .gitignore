@@ -53,3 +53,4 @@ __pycache__/
 *.sqlite-shm
 *.db-wal
 *.db-shm
+graphify-out/

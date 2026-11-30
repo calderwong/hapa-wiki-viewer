@@ -3,13 +3,16 @@ const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
 const { pathToFileURL } = require('node:url');
+const { Worker } = require('node:worker_threads');
 const { marked } = require('marked');
-const { buildWikiIndex } = require('./wikiIndexer');
+const { buildWikiIndex, parseFrontmatter, asArray } = require('./wikiIndexer');
+const { compactIndexForRuntime, pageSummaryForRenderer } = require('./indexPayload');
 const wikiOps = require('../scripts/wiki-ops');
 
 const DEFAULT_WIKI_PATH = path.join(os.homedir(), 'Desktop', 'Hapa_Worldbuilding_Wiki');
 let currentWikiPath = process.env.HAPA_WIKI_PATH || DEFAULT_WIKI_PATH;
 let currentIndex = null;
+let indexBuildPromise = null;
 let mainWindow = null;
 const cardWindows = new Map();
 
@@ -95,11 +98,61 @@ function createCardWindow(slug) {
   return true;
 }
 
-function safeBuildIndex(wikiPath = currentWikiPath) {
+function buildWikiIndexInWorker(wikiPath) {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(path.join(__dirname, 'indexWorker.js'), {
+      workerData: { wikiPath },
+    });
+    let settled = false;
+
+    worker.once('message', payload => {
+      settled = true;
+      if (payload?.ok) resolve(payload.index);
+      else {
+        const error = new Error(payload?.error?.message || 'Index worker failed');
+        error.stack = payload?.error?.stack || error.stack;
+        reject(error);
+      }
+    });
+    worker.once('error', error => {
+      settled = true;
+      reject(error);
+    });
+    worker.once('exit', code => {
+      if (!settled && code !== 0) reject(new Error(`Index worker exited with code ${code}`));
+    });
+  });
+}
+
+async function buildWikiIndexAsync(wikiPath) {
+  try {
+    return await buildWikiIndexInWorker(wikiPath);
+  } catch (error) {
+    console.warn('[index worker fallback]', error?.stack || error);
+    return compactIndexForRuntime(buildWikiIndex(wikiPath));
+  }
+}
+
+async function safeBuildIndex(wikiPath = currentWikiPath, options = {}) {
   if (!fs.existsSync(wikiPath)) throw new Error(`Wiki folder not found: ${wikiPath}`);
+  const resolvedWikiPath = path.resolve(wikiPath);
   currentWikiPath = wikiPath;
-  currentIndex = buildWikiIndex(wikiPath);
-  return sanitizeIndex(currentIndex);
+
+  if (!options.force && currentIndex?.root && path.resolve(currentIndex.root) === resolvedWikiPath) {
+    return sanitizeIndex(currentIndex);
+  }
+
+  if (indexBuildPromise && !options.force) return indexBuildPromise;
+
+  indexBuildPromise = buildWikiIndexAsync(wikiPath)
+    .then(index => {
+      currentIndex = index;
+      return sanitizeIndex(currentIndex);
+    })
+    .finally(() => {
+      indexBuildPromise = null;
+    });
+  return indexBuildPromise;
 }
 
 function wikiOpsContext() {
@@ -111,14 +164,10 @@ function sanitizePageRecord(p) {
   const firstVideo = p.videos?.[0]?.src || '';
   const artifactCover = p.artifactMatches?.find(asset => asset.thumbnailUrl)?.thumbnailUrl || '';
   return {
-    slug: p.slug, relativePath: p.relativePath, title: p.title, frontmatter: p.frontmatter,
-    links: p.links, images: p.images, videos: p.videos || [], backlinks: p.backlinks, summary: p.summary,
-    section: p.section, kind: p.kind, status: p.status, searchText: p.searchText,
+    ...pageSummaryForRenderer(p),
     cover: p.cover || '',
     coverUrl: firstImage ? resolveMarkdownAssetSrc(firstImage, p.slug) : artifactCover,
     videoUrl: firstVideo ? resolveMarkdownAssetSrc(firstVideo, p.slug) : '',
-    artifactMatches: p.artifactMatches || [],
-    musicMatches: p.musicMatches || []
   };
 }
 
@@ -168,8 +217,8 @@ function sanitizeIndex(index) {
   };
 }
 
-function safeCardWindowIndex(slug) {
-  if (!currentIndex) safeBuildIndex();
+async function safeCardWindowIndex(slug) {
+  if (!currentIndex) await safeBuildIndex();
   const page = currentIndex.pages[slug];
   if (!page) throw new Error(`Card page not found: ${slug}`);
   const relatedSlugs = new Set([slug]);
@@ -205,7 +254,7 @@ function wikiLinkToMarkdown(_match, rawTarget, alias) {
 function resolveMarkdownAssetSrc(src, fromSlug = '') {
   const raw = String(src || '').trim();
   if (!raw || /^(?:https?:|data:|file:|hapa-wiki:)/i.test(raw)) return raw;
-  if (!currentIndex) safeBuildIndex();
+  if (!currentIndex) return raw;
 
   const withoutHash = raw.split('#')[0];
   const hash = raw.includes('#') ? `#${raw.split('#').slice(1).join('#')}` : '';
@@ -246,29 +295,57 @@ function renderMarkdown(markdown, fromSlug = '') {
   return resolveRenderedAssetSources(html, fromSlug);
 }
 
+function hydratePageDetail(page) {
+  let raw = '';
+  let parsed = { data: page.frontmatter || {}, body: '' };
+  if (page.path && fs.existsSync(page.path)) {
+    raw = fs.readFileSync(page.path, 'utf8');
+    parsed = parseFrontmatter(raw);
+  }
+  const tags = asArray(parsed.data?.tags);
+  const topics = asArray(parsed.data?.topics);
+  return {
+    ...page,
+    raw,
+    body: parsed.body || '',
+    frontmatter: parsed.data || {},
+    tags: tags.length ? tags : (page.tags || []),
+    topics: topics.length ? topics : (page.topics || []),
+    links: page.links || [],
+    images: page.images || [],
+    videos: page.videos || [],
+    artifactMatches: page.artifactMatches || [],
+    musicMatches: page.musicMatches || [],
+    backlinks: page.backlinks || [],
+  };
+}
+
 ipcMain.handle('wiki:load', () => safeBuildIndex());
 ipcMain.handle('wiki:loadCardWindow', (_event, slug) => safeCardWindowIndex(slug));
-ipcMain.handle('wiki:renderMarkdown', (_event, markdown, fromSlug) => renderMarkdown(markdown, fromSlug));
+ipcMain.handle('wiki:renderMarkdown', async (_event, markdown, fromSlug) => {
+  if (!currentIndex) await safeBuildIndex();
+  return renderMarkdown(markdown, fromSlug);
+});
 ipcMain.handle('wiki:openFolder', async () => {
   const result = await dialog.showOpenDialog({ properties: ['openDirectory'], defaultPath: currentWikiPath });
   if (result.canceled || !result.filePaths[0]) return null;
-  return safeBuildIndex(result.filePaths[0]);
+  return safeBuildIndex(result.filePaths[0], { force: true });
 });
 ipcMain.handle('wiki:getPage', async (_event, slug) => {
-  if (!currentIndex) safeBuildIndex();
+  if (!currentIndex) await safeBuildIndex();
   const page = currentIndex.pages[slug];
   if (!page) return null;
-  return { slug: page.slug, title: page.title, body: page.body, raw: page.raw, frontmatter: page.frontmatter, links: page.links, images: page.images, videos: page.videos || [], artifactMatches: page.artifactMatches || [], musicMatches: page.musicMatches || [], backlinks: page.backlinks, relativePath: page.relativePath };
+  return hydratePageDetail(page);
 });
-ipcMain.handle('wiki:reindex', () => safeBuildIndex(currentWikiPath));
+ipcMain.handle('wiki:reindex', () => safeBuildIndex(currentWikiPath, { force: true }));
 ipcMain.handle('wiki:showInFinder', async (_event, slug) => {
-  if (!currentIndex) safeBuildIndex();
+  if (!currentIndex) await safeBuildIndex();
   const page = currentIndex.pages[slug];
   if (page) shell.showItemInFolder(page.path);
   return !!page;
 });
 ipcMain.handle('wiki:openCardWindow', async (_event, slug) => {
-  if (!currentIndex) safeBuildIndex();
+  if (!currentIndex) await safeBuildIndex();
   if (!currentIndex.pages[slug]) return false;
   return createCardWindow(slug);
 });
@@ -278,23 +355,23 @@ ipcMain.handle('wikiops:updateComment', (_event, id, payload = {}) => wikiOps.up
 ipcMain.handle('wikiops:listVersions', (_event, slug) => wikiOps.listVersions(wikiOpsContext(), slug, { limit: 12 }));
 ipcMain.handle('wikiops:getCategories', () => wikiOps.listCategories(wikiOpsContext()));
 ipcMain.handle('wikiops:addCategory', (_event, payload = {}) => wikiOps.upsertCategory(wikiOpsContext(), payload || {}));
-ipcMain.handle('wikiops:appendPage', (_event, payload = {}) => {
+ipcMain.handle('wikiops:appendPage', async (_event, payload = {}) => {
   const result = wikiOps.appendToPage(wikiOpsContext(), payload.slug, payload.body || '', {
     ...payload,
     author: payload.author || 'wiki-viewer',
     actorType: payload.actorType || 'human',
   });
-  safeBuildIndex(currentWikiPath);
+  await safeBuildIndex(currentWikiPath, { force: true });
   return result;
 });
-ipcMain.handle('wikiops:updatePage', (_event, payload = {}) => {
+ipcMain.handle('wikiops:updatePage', async (_event, payload = {}) => {
   const result = wikiOps.writePageContent(wikiOpsContext(), payload.slug, payload.content || '', {
     ...payload,
     author: payload.author || 'wiki-viewer',
     actorType: payload.actorType || 'human',
     message: payload.message || 'UI source edit',
   });
-  safeBuildIndex(currentWikiPath);
+  await safeBuildIndex(currentWikiPath, { force: true });
   return result;
 });
 

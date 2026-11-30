@@ -1,6 +1,8 @@
 :root {
-  --hapa-bg: #07101d;
-  --hapa-bg-2: #0b1221;
+  /* Derived from vendored hapa-neon.css where names allow (design audit 2026-06-09 wave 2).
+     --hapa-bg/--hapa-bg-2/--hapa-muted intentionally shadow the token names with local semantics (literals kept canon-equal). */
+  --hapa-bg: #02040a;   /* = token --hapa-bg-deep */
+  --hapa-bg-2: #050914; /* = token --hapa-bg */
   --hapa-surface: rgba(16, 25, 42, 0.94);
   --hapa-surface-2: rgba(24, 35, 56, 0.9);
   --hapa-surface-3: rgba(7, 13, 24, 0.94);
@@ -9,12 +11,12 @@
   --hapa-text: rgba(247, 250, 255, 0.95);
   --hapa-muted: rgba(183, 197, 219, 0.7);
   --hapa-dim: rgba(126, 145, 174, 0.68);
-  --hapa-primary: #4facfe;
-  --hapa-success: #00d68f;
-  --hapa-warning: #ffc800;
-  --hapa-danger: #ff4d5d;
-  --hapa-gold: #f4c35c;
-  --hapa-violet: #9c7cff;
+  --hapa-primary: var(--hapa-neon-blue, #4facfe);
+  --hapa-success: #00d68f; /* Hapa Neoblade telemetry normal - kept literal */
+  --hapa-warning: #ffc800; /* Hapa Neoblade telemetry caution - kept literal */
+  --hapa-danger: var(--hapa-neon-red, #ff4d5d);
+  --hapa-gold: var(--hapa-neon-gold, #f6c96d);
+  --hapa-violet: var(--hapa-neon-violet, #9d74ff);
   --bg: var(--hapa-bg);
   --panel: var(--hapa-surface);
   --panel2: var(--hapa-surface-2);
@@ -150,6 +152,45 @@ select { width: 100%; padding: 8px; }
 }
 .nav-item:hover, .link-item:hover { background: rgba(79,172,254,0.08); border-color: rgba(79,172,254,0.24); color: #fff; }
 .nav-item.active { background: rgba(79,172,254,0.16); border-color: rgba(79,172,254,0.42); }
+
+/* Chip-granularity Hapa Card rows (design audit 2026-06-09, dg26-wiki-cards) */
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-left: 2px solid var(--hapa-border);
+}
+.nav-item .nav-item-title {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nav-item .nav-item-kind {
+  flex: none;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--hapa-dim);
+}
+.nav-item .nav-state-light {
+  flex: none;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--hapa-dim);
+  opacity: 0.45;
+}
+.nav-item.active .nav-state-light { background: var(--hapa-primary); opacity: 1; box-shadow: 0 0 6px var(--hapa-primary); }
+.nav-item[data-kind="card"] { border-left-color: var(--hapa-gold); }
+.nav-item[data-kind="card"] .nav-item-kind { color: var(--hapa-gold); }
+.nav-item[data-kind="node"] { border-left-color: var(--hapa-success); }
+.nav-item[data-kind="node"] .nav-item-kind { color: var(--hapa-success); }
+.nav-item[data-kind="canon"] { border-left-color: var(--hapa-violet); }
+.nav-item[data-kind="canon"] .nav-item-kind { color: var(--hapa-violet); }
+.nav-item[data-kind="system"] { border-left-color: var(--hapa-primary); }
+.nav-item[data-kind="name"] { border-left-color: var(--hapa-warning); }
 
 .topbar {
   position: sticky;

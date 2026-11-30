@@ -74,10 +74,10 @@ function updatePageContextSummary(page) {
   const box = el('pageContextSummary');
   if (!box || !page) return;
   box.innerHTML = `
-    <div><strong>${Number(page.backlinks?.length || 0).toLocaleString()}</strong><span>backlinks</span></div>
-    <div><strong>${Number(page.links?.length || 0).toLocaleString()}</strong><span>outgoing</span></div>
-    <div><strong>${Number((page.images?.length || 0) + (page.videos?.length || 0)).toLocaleString()}</strong><span>visuals</span></div>
-    <div><strong>${Number(page.musicMatches?.length || 0).toLocaleString()}</strong><span>songs</span></div>
+    <div><strong>${Number(pageCount(page, 'backlinks', 'backlinkCount')).toLocaleString()}</strong><span>backlinks</span></div>
+    <div><strong>${Number(pageCount(page, 'links', 'linkCount')).toLocaleString()}</strong><span>outgoing</span></div>
+    <div><strong>${Number(pageCount(page, 'images', 'imageCount') + pageCount(page, 'videos', 'videoCount')).toLocaleString()}</strong><span>visuals</span></div>
+    <div><strong>${Number(pageCount(page, 'musicMatches', 'musicCount')).toLocaleString()}</strong><span>songs</span></div>
   `;
 }
 const routeParams = new URLSearchParams(window.location.search);
@@ -371,16 +371,20 @@ function renderSubHomePage(sectionId) {
         }
         
         let tagsHtml = '';
-        const tags = p.frontmatter?.tags || [];
+        const tags = pageTags(p);
         if (tags.length > 0) {
           tagsHtml = `
             <div class="page-card-tags">
-              ${(Array.isArray(tags) ? tags : [tags]).slice(0, 3).map(t => `<span class="tag-chip">#${t}</span>`).join('')}
+              ${tags.slice(0, 3).map(t => `<span class="tag-chip">#${escapeHtml(t)}</span>`).join('')}
             </div>
           `;
         }
         
         const summaryText = p.summary || 'No summary available.';
+        const linkCount = pageCount(p, 'links', 'linkCount');
+        const backlinkCount = pageCount(p, 'backlinks', 'backlinkCount');
+        const visualCount = pageCount(p, 'images', 'imageCount') + pageCount(p, 'videos', 'videoCount');
+        const artifactCount = pageCount(p, 'artifactMatches', 'artifactCount');
         
         pageCard.innerHTML = `
           <div class="page-card-header">
@@ -390,11 +394,11 @@ function renderSubHomePage(sectionId) {
           <p class="page-card-summary">${escapeHtml(summaryText)}</p>
           ${tagsHtml}
           <div class="page-card-footer">
-            <span class="links-count">${p.links?.length || 0} Outgoing</span>
+            <span class="links-count">${linkCount} Outgoing</span>
             <span class="divider">·</span>
-            <span class="backlinks-count">${p.backlinks?.length || 0} Incoming</span>
-            ${(p.images?.length || 0) ? `<span class="divider">·</span><span class="visuals-count">${p.images.length} Visuals</span>` : ''}
-            ${(p.artifactMatches?.length || 0) ? `<span class="divider">·</span><span class="visuals-count">${p.artifactMatches.length} Artifacts</span>` : ''}
+            <span class="backlinks-count">${backlinkCount} Incoming</span>
+            ${visualCount ? `<span class="divider">·</span><span class="visuals-count">${visualCount} Visuals</span>` : ''}
+            ${artifactCount ? `<span class="divider">·</span><span class="visuals-count">${artifactCount} Artifacts</span>` : ''}
           </div>
         `;
         
@@ -512,7 +516,7 @@ const PROTOCOL_BUCKETS = [
       'Cards/Protocol Cards/Every Which Way',
       'Cards/Protocol Cards/With Flair'
     ],
-    match: page => /sequential|for the throat|every which way|with flair/i.test(`${page.slug} ${page.title} ${page.searchText}`)
+    match: page => /sequential|for the throat|every which way|with flair/i.test(pageSearchText(page))
   },
   {
     id: 'cards',
@@ -534,7 +538,7 @@ const PROTOCOL_BUCKETS = [
       'Cards/Protocol Cards/Roll The Tapes Sovereign Memory',
       'Cards/Protocol Cards/Continuous Sharpening Bruce Lee Compression'
     ],
-    match: page => /protocol standards|flow explainer protocol|parity|sovereign memory|sharpening|lineage|harness|inter node/i.test(`${page.slug} ${page.title} ${page.searchText}`)
+    match: page => /protocol standards|flow explainer protocol|parity|sovereign memory|sharpening|lineage|harness|inter node/i.test(pageSearchText(page))
   },
   {
     id: 'operations',
@@ -546,7 +550,7 @@ const PROTOCOL_BUCKETS = [
       'Operations/Overwatch Agent Identity and Task Protocol',
       'Operations/Flow Explainers/Hapa Board Keeper'
     ],
-    match: page => page.section === 'Operations' && /protocol|keeper|overwatch|task|validation/i.test(`${page.slug} ${page.title} ${page.searchText}`)
+    match: page => page.section === 'Operations' && /protocol|keeper|overwatch|task|validation/i.test(pageSearchText(page))
   }
 ];
 
@@ -679,8 +683,8 @@ function calculateCardQuality(card) {
     card.summary?.length || 0,
     page.summary?.length || 0,
     card.parent_card_id || '',
-    card.imageCount || page.images?.length || 0,
-    card.videoCount || page.videos?.length || 0,
+    card.imageCount || pageCount(page, 'images', 'imageCount'),
+    card.videoCount || pageCount(page, 'videos', 'videoCount'),
   ].join('|');
   const cached = cardQualityCache.get(cacheKey);
   if (cached) return cached;
@@ -688,9 +692,9 @@ function calculateCardQuality(card) {
   let score = 0;
   const affixes = [];
   const summary = card.summary || page.summary || '';
-  const topics = [...(card.topics || []), ...(card.tags || []), ...(page.frontmatter?.topics || [])].filter(Boolean);
-  const imageCount = Number(card.imageCount || page.images?.length || 0);
-  const videoCount = Number(card.videoCount || page.videos?.length || 0);
+  const topics = [...(card.topics || []), ...(card.tags || []), ...pageTopics(page)].filter(Boolean);
+  const imageCount = Number(card.imageCount || pageCount(page, 'images', 'imageCount'));
+  const videoCount = Number(card.videoCount || pageCount(page, 'videos', 'videoCount'));
   const hasMedia = Boolean(card.coverUrl || card.videoUrl || imageCount || videoCount);
 
   if (hasMedia) { score += 1; affixes.push('media'); }
@@ -703,7 +707,7 @@ function calculateCardQuality(card) {
   if (summary && summary.trim().length > 20) { score += 2; affixes.push('summarized'); }
   if (summary.length > 260) score += 1;
   if (topics.length) { score += 2; affixes.push('tagged'); }
-  if ((page.links || []).length || (page.backlinks || []).length) { score += 2; affixes.push('wiki'); }
+  if (pageCount(page, 'links', 'linkCount') || pageCount(page, 'backlinks', 'backlinkCount')) { score += 2; affixes.push('wiki'); }
   if (/transcript/i.test(`${card.type || ''} ${card.slug || ''} ${summary}`)) { score += 2; affixes.push('transcribed'); }
   if (card.card_id || card.retrieval_id) score += 1;
 
@@ -728,8 +732,8 @@ function calculateCardQuality(card) {
 
 function buildCardStats(card, quality) {
   const page = wiki?.pages?.[card.slug] || {};
-  const linkCount = (page.links || []).length + (page.backlinks || []).length + (card.parent_card_id ? 1 : 0);
-  const mediaCount = Number(card.imageCount || page.images?.length || 0) + Number(card.videoCount || page.videos?.length || 0) + (card.coverUrl || card.videoUrl ? 1 : 0);
+  const linkCount = pageCount(page, 'links', 'linkCount') + pageCount(page, 'backlinks', 'backlinkCount') + (card.parent_card_id ? 1 : 0);
+  const mediaCount = Number(card.imageCount || pageCount(page, 'images', 'imageCount')) + Number(card.videoCount || pageCount(page, 'videos', 'videoCount')) + (card.coverUrl || card.videoUrl ? 1 : 0);
   const loreBase = Math.min(100, 24 + String(card.summary || page.summary || '').length / 9);
   return [
     ['Signal', Math.min(100, 18 + quality.score * 7)],
@@ -756,11 +760,11 @@ function buildCardPacket(card) {
       kind: cardMediaState(card),
       cover_url: card.coverUrl || '',
       video_url: card.videoUrl || '',
-      images: Number(card.imageCount || page.images?.length || 0),
-      videos: Number(card.videoCount || page.videos?.length || 0),
+      images: Number(card.imageCount || pageCount(page, 'images', 'imageCount')),
+      videos: Number(card.videoCount || pageCount(page, 'videos', 'videoCount')),
     },
     quality,
-    topics: (card.topics || page.frontmatter?.topics || []).slice(0, 12),
+    topics: ((card.topics || []).length ? card.topics : pageTopics(page)).slice(0, 12),
     tags: (card.tags || []).slice(0, 12),
     summary: page.summary || card.summary || '',
   };
@@ -776,21 +780,22 @@ function cardFromPage(page) {
   const existing = findCardBySlug(page.slug);
   if (existing) return existing;
   if (indexedPage.kind !== 'Card' && indexedPage.section !== 'Cards' && !page.frontmatter?.card_id && !page.frontmatter?.retrieval_id) return null;
+  const frontmatter = page.frontmatter || {};
   return {
     slug: page.slug,
     title: page.title || indexedPage.title,
     summary: cleanSummaryText(page.summary || indexedPage.summary || ''),
-    card_id: page.frontmatter?.card_id || '',
-    retrieval_id: page.frontmatter?.retrieval_id || '',
-    type: page.frontmatter?.type || indexedPage.kind || 'Card',
-    status: indexedPage.status || page.frontmatter?.status || '',
-    parent_card_id: page.frontmatter?.parent_card_id || '',
-    topics: page.frontmatter?.topics || [],
-    tags: page.frontmatter?.tags || [],
+    card_id: frontmatter.card_id || '',
+    retrieval_id: frontmatter.retrieval_id || '',
+    type: frontmatter.type || indexedPage.kind || 'Card',
+    status: indexedPage.status || frontmatter.status || '',
+    parent_card_id: frontmatter.parent_card_id || '',
+    topics: pageTopics(page),
+    tags: pageTags(page),
     coverUrl: indexedPage.coverUrl || '',
     videoUrl: indexedPage.videoUrl || '',
-    imageCount: page.images?.length || 0,
-    videoCount: page.videos?.length || 0,
+    imageCount: pageCount(page, 'images', 'imageCount') || pageCount(indexedPage, 'images', 'imageCount'),
+    videoCount: pageCount(page, 'videos', 'videoCount') || pageCount(indexedPage, 'videos', 'videoCount'),
   };
 }
 
@@ -956,7 +961,7 @@ function cardSearchText(card) {
     card.status,
     (card.topics || []).join(' '),
     (card.tags || []).join(' '),
-    page.searchText,
+    pageSearchText(page),
   ].join(' ').toLowerCase();
 }
 
@@ -1127,15 +1132,15 @@ function renderCardInspector(card) {
     : card.coverUrl
       ? `<img class="inspector-media" src="${escapeHtml(card.coverUrl)}" alt="${escapeHtml(card.title)}" />`
       : `<div class="inspector-media placeholder">No cover media</div>`;
-  const topics = (card.topics || page.frontmatter?.topics || []).slice(0, 8);
+  const topics = ((card.topics || []).length ? card.topics : pageTopics(page)).slice(0, 8);
   const metaRows = [
     ['Slug', card.slug],
     ['Card ID', card.card_id || page.frontmatter?.card_id || ''],
     ['Parent', card.parent_card_id || page.frontmatter?.parent_card_id || ''],
     ['Type', card.type || page.kind || ''],
     ['Status', card.status || ''],
-    ['Images', String(card.imageCount || page.images?.length || 0)],
-    ['Videos', String(card.videoCount || page.videos?.length || 0)],
+    ['Images', String(card.imageCount || pageCount(page, 'images', 'imageCount'))],
+    ['Videos', String(card.videoCount || pageCount(page, 'videos', 'videoCount'))],
   ].filter(([, value]) => value);
   box.innerHTML = `
     <span class="holo-corner top-left"></span>
@@ -1480,6 +1485,34 @@ function setupTimelineControls() {
 }
 
 function escapeHtml(s='') { return String(s).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch])); }
+function pageCount(page, arrayKey, countKey) {
+  if (Array.isArray(page?.[arrayKey])) return page[arrayKey].length;
+  return Number(page?.[countKey] || 0);
+}
+function pageTags(page) {
+  if (Array.isArray(page?.tags)) return page.tags;
+  if (Array.isArray(page?.frontmatter?.tags)) return page.frontmatter.tags;
+  return page?.frontmatter?.tags ? [page.frontmatter.tags] : [];
+}
+function pageTopics(page) {
+  if (Array.isArray(page?.topics)) return page.topics;
+  if (Array.isArray(page?.frontmatter?.topics)) return page.frontmatter.topics;
+  return page?.frontmatter?.topics ? [page.frontmatter.topics] : [];
+}
+function pageSearchText(page = {}) {
+  return [
+    page.title,
+    page.slug,
+    page.relativePath,
+    page.section,
+    page.kind,
+    page.status,
+    page.type,
+    ...(pageTags(page) || []),
+    ...(pageTopics(page) || []),
+    page.summary,
+  ].filter(Boolean).join(' ').toLowerCase();
+}
 function slugTitle(slug) { return wiki?.pages?.[slug]?.title || slug; }
 
 function markdownToHtml(md, fromSlug=currentSlug) {
@@ -1505,7 +1538,7 @@ function pageMatches(page, q) {
   if (section && page.section !== section) return false;
   if (kind && page.kind !== kind) return false;
   if (status && page.status !== status) return false;
-  if (q && !page.searchText.includes(q)) return false;
+  if (q && !pageSearchText(page).includes(q)) return false;
   return true;
 }
 
@@ -1533,7 +1566,9 @@ function renderTree(filter='') {
     for (const slug of groups[group].slice(0, q ? 400 : 150)) {
       const p = wiki.pages[slug];
       const a = document.createElement('a'); a.className = 'nav-item' + (slug===currentSlug?' active':'');
-      a.textContent = p.kind && p.kind !== group ? `${p.title} · ${p.kind}` : p.title; a.title = slug; a.onclick = () => openPage(slug);
+      a.dataset.kind = (p.kind || 'page').toLowerCase();
+      a.innerHTML = `<span class="nav-state-light" aria-hidden="true"></span><span class="nav-item-title">${escapeHtml(p.title)}</span>${p.kind && p.kind !== group ? `<span class="nav-item-kind">${escapeHtml(p.kind)}</span>` : ''}`;
+      a.title = slug; a.onclick = () => openPage(slug);
       wrap.appendChild(a);
     }
     tree.appendChild(wrap);
@@ -1551,7 +1586,7 @@ async function openPage(slug, push=true) {
   setEditMode(false);
   const fm = Object.keys(page.frontmatter || {}).length ? `<div class="frontmatter">${escapeHtml(JSON.stringify(page.frontmatter, null, 2))}</div>` : '';
   const html = await markdownToHtml(page.body, slug);
-  const card = cardFromPage({ ...page, ...(wiki.pages[page.slug] || {}) });
+  const card = cardFromPage({ ...(wiki.pages[page.slug] || {}), ...page });
   el('page').innerHTML = card
     ? renderCardPageDossier(page, html, fm)
     : `<article class="article">${fm}${html}</article>`;
@@ -1755,11 +1790,13 @@ function renderMusicLibrary() {
 function renderLinks(page) {
   updatePageContextSummary(page);
   const backlinkBox = el('backlinks'); backlinkBox.innerHTML = '';
-  if (!page.backlinks.length) backlinkBox.innerHTML = '<p class="empty">No backlinks yet.</p>';
-  for (const b of page.backlinks) backlinkBox.appendChild(linkEl(b.source, b.title));
+  const backlinks = page.backlinks || [];
+  if (!backlinks.length) backlinkBox.innerHTML = '<p class="empty">No backlinks yet.</p>';
+  for (const b of backlinks) backlinkBox.appendChild(linkEl(b.source, b.title));
   const out = el('outlinks'); out.innerHTML = '';
-  if (!page.links.length) out.innerHTML = '<p class="empty">No outgoing wikilinks.</p>';
-  for (const l of page.links) out.appendChild(linkEl(l.resolved || resolveTarget(l.target), l.alias || l.target, !l.resolved));
+  const links = page.links || [];
+  if (!links.length) out.innerHTML = '<p class="empty">No outgoing wikilinks.</p>';
+  for (const l of links) out.appendChild(linkEl(l.resolved || resolveTarget(l.target), l.alias || l.target, !l.resolved));
   const visualBox = el('visuals'); visualBox.innerHTML = '';
   const images = page.images || [];
   const videos = page.videos || [];
@@ -1982,7 +2019,7 @@ function linkEl(slug, label, missing=false) { const a = document.createElement('
 
 function drawGraph(page) {
   const c = el('graph'), ctx = c.getContext('2d'); ctx.clearRect(0,0,c.width,c.height);
-  const related = [...new Set([page.slug, ...page.links.map(l => l.resolved).filter(Boolean), ...page.backlinks.map(b => b.source)])].slice(0,18);
+  const related = [...new Set([page.slug, ...(page.links || []).map(l => l.resolved).filter(Boolean), ...(page.backlinks || []).map(b => b.source)])].slice(0,18);
   const cx=c.width/2, cy=c.height/2; ctx.strokeStyle='#273047'; ctx.fillStyle='#78a6ff'; ctx.font='10px sans-serif';
   related.forEach((slug,i)=>{ const angle=(i/Math.max(1,related.length))*Math.PI*2; const r=i===0?0:82; const x=cx+Math.cos(angle)*r, y=cy+Math.sin(angle)*r; if(i>0){ctx.beginPath();ctx.moveTo(cx,cy);ctx.lineTo(x,y);ctx.stroke();} ctx.fillStyle=i===0?'#f4c35c':'#78a6ff'; ctx.beginPath();ctx.arc(x,y,i===0?7:4,0,Math.PI*2);ctx.fill(); ctx.fillStyle='#e9edf8'; ctx.fillText(slugTitle(slug).slice(0,18), x+6, y+3); });
 }
@@ -2110,7 +2147,7 @@ el('back').onclick = () => { const s=history.pop(); if(s){ future.push(currentSl
 el('forward').onclick = () => { const s=future.pop(); if(s){ history.push(currentSlug); openPage(s,false);} };
 el('showFinder').onclick = () => window.hapaWiki.showInFinder(currentSlug);
 el('detachPage').onclick = () => {
-  if (currentSlug && cardFromPage({ ...(currentPage || {}), ...(wiki.pages[currentSlug] || {}), slug: currentSlug })) {
+  if (currentSlug && cardFromPage({ ...(wiki.pages[currentSlug] || {}), ...(currentPage || {}), slug: currentSlug })) {
     window.hapaWiki.openCardWindow(currentSlug);
   }
 };

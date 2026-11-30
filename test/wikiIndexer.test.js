@@ -5,6 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const { buildWikiIndex, resolveWikiLink, normalizeSlug, extractMarkdownImages, extractMarkdownVideos, loadHapaMusicIndex } = require('../src/wikiIndexer');
+const { compactIndexForRuntime, pageSummaryForRenderer } = require('../src/indexPayload');
 
 function makeVault() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hapa-wiki-test-'));
@@ -79,6 +80,25 @@ test('buildWikiIndex reads markdown, frontmatter, wikilinks, backlinks, and card
   assert.equal(index.pages['Cards/Card A'].musicMatches[0].title, 'Hapa Protocol Hymn');
   assert.equal(index.pages['Cards/Card A'].musicMatches[0].audioUrl, 'file:///tmp/hapa-protocol-hymn.mp3');
   assert.equal(index.music.stats.songs, 1);
+});
+
+test('compact payload keeps startup summaries small while preserving counts', () => {
+  const root = makeVault();
+  const index = compactIndexForRuntime(buildWikiIndex(root));
+  const summary = pageSummaryForRenderer(index.pages.README);
+
+  assert.equal(summary.title, 'Home');
+  assert.equal(summary.linkCount, 2);
+  assert.equal(summary.backlinkCount, 1);
+  assert.equal(summary.imageCount, 1);
+  assert.equal(summary.videoCount, 1);
+  assert.equal(summary.frontmatter, undefined);
+  assert.equal(summary.links, undefined);
+  assert.equal(summary.backlinks, undefined);
+  assert.equal(summary.images, undefined);
+  assert.equal(index.pages.README.body, undefined);
+  assert.equal(index.pages.README.raw, undefined);
+  assert.deepEqual(index.pages.README.links.map(link => link.resolved), ['Canon/World Bible', 'Cards/Card A']);
 });
 
 test('extractMarkdownImages finds image alt text and relative sources', () => {
